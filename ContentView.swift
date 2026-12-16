@@ -82,7 +82,7 @@ struct LauncherHome: View {
                             Text("Launcher Dashboard")
                                 .foregroundStyle(.white.opacity(0.8))
 
-                            Text("Version 0.3.0")
+                            Text("Version 0.4.0")
                                 .font(.caption)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -282,6 +282,16 @@ struct AddonLibrary: View {
                 prompt: "ファイルを検索"
             )
             .toolbar {
+                // BLMOD Creatorへの入口
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        BLModCreatorView(manager: manager)
+                    } label: {
+                        Image(systemName: "shippingbox.and.arrow.down")
+                    }
+                }
+
+                // MODファイル追加ボタン
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingImporter = true
@@ -460,7 +470,7 @@ struct SettingsScreen: View {
         NavigationStack {
             List {
                 Section("BedrockMC Launcher") {
-                    LabeledContent("Version", value: "0.3.0")
+                    LabeledContent("Version", value: "0.4.0")
                     LabeledContent("Platform", value: "iOS")
                     LabeledContent("Project", value: "BedrockMC")
                 }
