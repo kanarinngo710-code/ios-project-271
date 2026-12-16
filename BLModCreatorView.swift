@@ -140,9 +140,14 @@ struct BLModCreatorView: View {
         }
     }
 
-    private func handleImportResult(_ result: Result<URL, Error>) {
+    // ファイル選択結果を処理
+    private func handleImportResult(_ result: Result<[URL], Error>) {
         switch result {
-        case .success(let sourceURL):
+        case .success(let urls):
+            guard let sourceURL = urls.first else {
+                return
+            }
+
             do {
                 let fileName = sourceURL.lastPathComponent
                 let fileExtension = sourceURL.pathExtension.lowercased()
@@ -199,6 +204,7 @@ struct BLModCreatorView: View {
         }
     }
 
+    // 選択ファイルをクリア
     private func clearSelectedFiles() {
         for url in selectedFiles {
             try? FileManager.default.removeItem(
@@ -210,6 +216,7 @@ struct BLModCreatorView: View {
         outputURL = nil
     }
 
+    // BLMODを作成
     private func createPackage() {
         guard !isLoading else { return }
 
