@@ -1,4 +1,3 @@
-
 import Foundation
 
 struct Addon: Identifiable, Codable {
@@ -14,6 +13,10 @@ struct Addon: Identifiable, Codable {
     var packageFolderName: String?
     var payloadFileNames: [String]
 
+    // ランチャー内の管理情報
+    var isEnabled: Bool
+    var category: String
+
     init(
         name: String,
         fileName: String,
@@ -22,7 +25,9 @@ struct Addon: Identifiable, Codable {
         packageVersion: String? = nil,
         packageDescription: String? = nil,
         packageFolderName: String? = nil,
-        payloadFileNames: [String] = []
+        payloadFileNames: [String] = [],
+        isEnabled: Bool = true,
+        category: String = "未分類"
     ) {
         self.id = UUID()
         self.name = name
@@ -34,6 +39,8 @@ struct Addon: Identifiable, Codable {
         self.packageDescription = packageDescription
         self.packageFolderName = packageFolderName
         self.payloadFileNames = payloadFileNames
+        self.isEnabled = isEnabled
+        self.category = category
     }
 
     enum CodingKeys: String, CodingKey {
@@ -47,6 +54,8 @@ struct Addon: Identifiable, Codable {
         case packageDescription
         case packageFolderName
         case payloadFileNames
+        case isEnabled
+        case category
     }
 
     init(from decoder: Decoder) throws {
@@ -73,5 +82,14 @@ struct Addon: Identifiable, Codable {
         payloadFileNames = try container.decodeIfPresent(
             [String].self, forKey: .payloadFileNames
         ) ?? []
+
+        // 旧バージョンの保存データにも対応
+        isEnabled = try container.decodeIfPresent(
+            Bool.self, forKey: .isEnabled
+        ) ?? true
+
+        category = try container.decodeIfPresent(
+            String.self, forKey: .category
+        ) ?? "未分類"
     }
 }
