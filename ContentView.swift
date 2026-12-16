@@ -82,7 +82,7 @@ struct LauncherHome: View {
                             Text("Launcher Dashboard")
                                 .foregroundStyle(.white.opacity(0.8))
 
-                            Text("Version 0.2.0")
+                            Text("Version 0.3.0")
                                 .font(.caption)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
@@ -215,20 +215,53 @@ struct AddonLibrary: View {
                                     .foregroundStyle(.secondary)
                             }
 
+                            if addon.fileType == "blmod" {
+                                Text("Version: \(addon.packageVersion ?? "不明")")
+                                    .font(.caption)
+
+                                if let author = addon.packageAuthor {
+                                    Text("Author: \(author)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                if let description = addon.packageDescription {
+                                    Text(description)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                ForEach(
+                                    manager.payloadURLs(for: addon),
+                                    id: \.self
+                                ) { url in
+                                    ShareLink(
+                                        item: url,
+                                        preview: SharePreview(url.lastPathComponent)
+                                    ) {
+                                        Label(
+                                            "\(url.lastPathComponent) を共有",
+                                            systemImage: "square.and.arrow.up"
+                                        )
+                                        .font(.caption)
+                                    }
+                                }
+                            } else {
+                                ShareLink(
+                                    item: fileURL(for: addon),
+                                    preview: SharePreview(addon.name)
+                                ) {
+                                    Label(
+                                        "共有・Minecraftへ渡す",
+                                        systemImage: "square.and.arrow.up"
+                                    )
+                                    .font(.caption)
+                                }
+                            }
+
                             Text("追加日: \(addon.dateAdded.formatted(date: .numeric, time: .omitted))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-
-                            ShareLink(
-                                item: fileURL(for: addon),
-                                preview: SharePreview(addon.name)
-                            ) {
-                                Label(
-                                    "共有・Minecraftへ渡す",
-                                    systemImage: "square.and.arrow.up"
-                                )
-                                .font(.caption)
-                            }
                         }
                         .padding(.vertical, 5)
                     }
@@ -263,7 +296,9 @@ struct AddonLibrary: View {
                     UTType(filenameExtension: "mcpack") ?? .data,
                     UTType(filenameExtension: "mcaddon") ?? .data,
                     UTType(filenameExtension: "mcworld") ?? .data,
-                    .zip
+                    UTType(filenameExtension: "blmod") ?? .data,
+                    .zip,
+                    .json
                 ],
                 allowsMultipleSelection: true
             ) { result in
@@ -281,10 +316,13 @@ struct AddonLibrary: View {
                     errorMessage = error.localizedDescription
                 }
             }
-            .alert("読み込みエラー", isPresented: Binding(
-                get: { errorMessage != nil },
-                set: { if !$0 { errorMessage = nil } }
-            )) {
+            .alert(
+                "読み込みエラー",
+                isPresented: Binding(
+                    get: { errorMessage != nil },
+                    set: { if !$0 { errorMessage = nil } }
+                )
+            ) {
                 Button("OK") {
                     errorMessage = nil
                 }
@@ -333,7 +371,7 @@ struct LoaderScreen: View {
                     LoaderRow(
                         name: "MOD Parser",
                         detail: "MODファイル解析",
-                        status: "未実装"
+                        status: "実装中"
                     )
 
                     LoaderRow(
@@ -405,7 +443,7 @@ struct GameScreen: View {
                 }
 
                 Section("連携") {
-                    Text("現在のiOS環境では、Minecraft本体をこのアプリ内にコピーして実行することはできません。対応ファイルを共有メニューからMinecraftへ渡す方式を利用します。")
+                    Text("Minecraft本体をこのアプリ内にコピーして実行することはできません。対応ファイルを共有メニューからMinecraftへ渡す方式を利用します。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -422,7 +460,7 @@ struct SettingsScreen: View {
         NavigationStack {
             List {
                 Section("BedrockMC Launcher") {
-                    LabeledContent("Version", value: "0.2.0")
+                    LabeledContent("Version", value: "0.3.0")
                     LabeledContent("Platform", value: "iOS")
                     LabeledContent("Project", value: "BedrockMC")
                 }
