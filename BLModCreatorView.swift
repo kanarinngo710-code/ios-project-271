@@ -51,7 +51,12 @@ struct BLModCreatorView: View {
                 Button {
                     showingImporter = true
                 } label: {
-                    Label("MODファイルを選択", systemImage: "plus.circle")
+                    Label(
+                        selectedFiles.isEmpty
+                            ? "MODファイルを選択"
+                            : "ファイルを追加",
+                        systemImage: "plus.circle"
+                    )
                 }
                 .disabled(isLoading)
 
@@ -67,15 +72,14 @@ struct BLModCreatorView: View {
 
                 if !selectedFiles.isEmpty {
                     Button("選択をクリア", role: .destructive) {
-                        selectedFiles.removeAll()
-                        outputURL = nil
+                        clearSelectedFiles()
                     }
                     .disabled(isLoading)
                 }
             } header: {
                 Text("収録するファイル")
             } footer: {
-                Text("mcpack・mcaddon・mcworldに対応しています。")
+                Text("mcpack・mcaddon・mcworldに対応。1つずつ追加できます。")
             }
 
             Section {
@@ -103,8 +107,11 @@ struct BLModCreatorView: View {
                         item: outputURL,
                         preview: SharePreview(outputURL.lastPathComponent)
                     ) {
-                        Label("完成したBLMODを共有", systemImage: "square.and.arrow.up")
-                            .frame(maxWidth: .infinity)
+                        Label(
+                            "完成したBLMODを共有",
+                            systemImage: "square.and.arrow.up"
+                        )
+                        .frame(maxWidth: .infinity)
                     }
 
                     Text("作成完了！MOD Libraryにも登録されています。")
@@ -117,7 +124,7 @@ struct BLModCreatorView: View {
         .fileImporter(
             isPresented: $showingImporter,
             allowedContentTypes: [.item],
-            allowsMultipleSelection: true
+            allowsMultipleSelection: false
         ) { result in
             handleImportResult(result)
         }
@@ -133,80 +140,74 @@ struct BLModCreatorView: View {
         }
     }
 
-    private func handleImportResult(_ result: Result<[URL], Error>) {
+    private func handleImportResult(_ result: Result<URL, Error>) {
         switch result {
-        case .success(let urls):
+        case .success(let sourceURL):
             do {
-                let validURLs = urls.filter {
-                    allowedExtensions.contains($0.pathExtension.lowercased())
+                let fileName = sourceURL.lastPathComponent
+                let fileExtension = sourceURL.pathExtension.lowercased()
+
+                guard allowedExtensions.contains(fileExtension) else {
+                    throw CreatorError.unsupportedFile
                 }
 
-                guard !validURLs.isEmpty else {
-                    throw CreatorError.noValidFiles
+                let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+                defer {
+                    if hasAccess {
+                        sourceURL.stopAccessingSecurityScopedResource()
+                    }
                 }
 
-                guard validURLs.count <= 20 else {
-                    throw CreatorError.tooManyFiles
+                let data = try Data(contentsOf: sourceURL)
+
+                guard data.count <= 100 * 1024 * 1024 else {
+                    throw CreatorError.tooLarge
                 }
 
-                let fileManager = FileManager.default
-                let documents = fileManager.urls(
+                let documents = FileManager.default.urls(
                     for: .documentDirectory,
                     in: .userDomainMask
                 )[0]
 
                 let importFolder = documents
                     .appendingPathComponent("CreatorImports", isDirectory: true)
+                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
 
-                try fileManager.createDirectory(
+                try FileManager.default.createDirectory(
                     at: importFolder,
                     withIntermediateDirectories: true
                 )
 
-                var copiedURLs: [URL] = []
-                var usedNames = Set<String>()
+                let destinationURL = importFolder.appendingPathComponent(fileName)
 
-                for sourceURL in validURLs {
-                    let fileName = sourceURL.lastPathComponent
+                try data.write(to: destinationURL, options: .atomic)
 
-                    guard usedNames.insert(fileName).inserted else {
-                        throw CreatorError.duplicateName
-                    }
-
-                    let hasAccess = sourceURL.startAccessingSecurityScopedResource()
-                    defer {
-                        if hasAccess {
-                            sourceURL.stopAccessingSecurityScopedResource()
-                        }
-                    }
-
-                    let destinationURL = importFolder
-                        .appendingPathComponent(UUID().uuidString)
-                        .appendingPathExtension(sourceURL.pathExtension)
-
-                    do {
-                        let data = try Data(contentsOf: sourceURL)
-                        try data.write(to: destinationURL, options: .atomic)
-                        copiedURLs.append(destinationURL)
-                    } catch {
-                        throw CreatorError.fileReadFailed(fileName)
-                    }
-                }
-
-                selectedFiles = copiedURLs
+                selectedFiles.append(destinationURL)
                 outputURL = nil
                 errorMessage = nil
 
             } catch {
-                selectedFiles.removeAll()
                 errorMessage = error.localizedDescription
             }
 
         case .failure(let error):
-            selectedFiles.removeAll()
-            outputURL = nil
-            errorMessage = error.localizedDescription
+            let nsError = error as NSError
+
+            if nsError.code != NSUserCancelledError {
+                errorMessage = error.localizedDescription
+            }
         }
+    }
+
+    private func clearSelectedFiles() {
+        for url in selectedFiles {
+            try? FileManager.default.removeItem(
+                at: url.deletingLastPathComponent()
+            )
+        }
+
+        selectedFiles.removeAll()
+        outputURL = nil
     }
 
     private func createPackage() {
@@ -215,9 +216,17 @@ struct BLModCreatorView: View {
         isLoading = true
         outputURL = nil
 
+        defer {
+            isLoading = false
+        }
+
         do {
             guard !selectedFiles.isEmpty else {
-                throw CreatorError.noValidFiles
+                throw CreatorError.noFiles
+            }
+
+            guard selectedFiles.count <= 20 else {
+                throw CreatorError.tooManyFiles
             }
 
             var payloads: [BLModExportPayload] = []
@@ -259,6 +268,7 @@ struct BLModCreatorView: View {
 
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+
             let packageData = try encoder.encode(package)
 
             let temporaryURL = FileManager.default.temporaryDirectory
@@ -288,30 +298,28 @@ struct BLModCreatorView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
-
-        isLoading = false
     }
 }
 
 private enum CreatorError: LocalizedError {
+    case unsupportedFile
+    case noFiles
     case tooManyFiles
     case duplicateName
     case tooLarge
-    case noValidFiles
-    case fileReadFailed(String)
 
     var errorDescription: String? {
         switch self {
+        case .unsupportedFile:
+            return "対応していないファイル形式です。"
+        case .noFiles:
+            return "ファイルを1つ以上選択してください。"
         case .tooManyFiles:
             return "一度に選べるファイルは20個までです。"
         case .duplicateName:
             return "同じ名前のファイルが複数選択されています。"
         case .tooLarge:
             return "合計ファイルサイズが100MBを超えています。"
-        case .noValidFiles:
-            return "対応するファイルを1つ以上選択してください。"
-        case .fileReadFailed(let name):
-            return "\(name) を読み込めませんでした。"
         }
     }
 }
