@@ -28,6 +28,7 @@ struct BLModCreatorView: View {
 
     @State private var selectedFiles: [URL] = []
     @State private var showingImporter = false
+    @State private var isLoading = false
     @State private var outputURL: URL?
     @State private var errorMessage: String?
 
@@ -52,6 +53,7 @@ struct BLModCreatorView: View {
                 } label: {
                     Label("MODファイルを選択", systemImage: "plus.circle")
                 }
+                .disabled(isLoading)
 
                 if selectedFiles.isEmpty {
                     Text("まだファイルが選択されていません")
@@ -68,6 +70,7 @@ struct BLModCreatorView: View {
                         selectedFiles.removeAll()
                         outputURL = nil
                     }
+                    .disabled(isLoading)
                 }
             } header: {
                 Text("収録するファイル")
@@ -79,13 +82,20 @@ struct BLModCreatorView: View {
                 Button {
                     createPackage()
                 } label: {
-                    Label("BLMODを作成", systemImage: "shippingbox.fill")
-                        .frame(maxWidth: .infinity)
+                    HStack {
+                        if isLoading {
+                            ProgressView()
+                        } else {
+                            Label("BLMODを作成", systemImage: "shippingbox.fill")
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
                 }
                 .disabled(
-                    name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    || selectedFiles.isEmpty
+                    isLoading ||
+                    name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                    version.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                    selectedFiles.isEmpty
                 )
 
                 if let outputURL {
@@ -106,29 +116,10 @@ struct BLModCreatorView: View {
         .navigationTitle("BLMOD Creator")
         .fileImporter(
             isPresented: $showingImporter,
-            allowedContentTypes: [
-                UTType(filenameExtension: "mcpack") ?? .data,
-                UTType(filenameExtension: "mcaddon") ?? .data,
-                UTType(filenameExtension: "mcworld") ?? .data
-            ],
+            allowedContentTypes: [.item],
             allowsMultipleSelection: true
         ) { result in
-            switch result {
-            case .success(let urls):
-                let validURLs = urls.filter {
-                    allowedExtensions.contains($0.pathExtension.lowercased())
-                }
-
-                selectedFiles = validURLs
-                outputURL = nil
-
-                if validURLs.isEmpty {
-                    errorMessage = "対応するファイルが選択されていません。"
-                }
-
-            case .failure(let error):
-                errorMessage = error.localizedDescription
-            }
+            handleImportResult(result)
         }
         .alert("エラー", isPresented: Binding(
             get: { errorMessage != nil },
@@ -142,10 +133,91 @@ struct BLModCreatorView: View {
         }
     }
 
+    private func handleImportResult(_ result: Result<[URL], Error>) {
+        switch result {
+        case .success(let urls):
+            do {
+                let validURLs = urls.filter {
+                    allowedExtensions.contains($0.pathExtension.lowercased())
+                }
+
+                guard !validURLs.isEmpty else {
+                    throw CreatorError.noValidFiles
+                }
+
+                guard validURLs.count <= 20 else {
+                    throw CreatorError.tooManyFiles
+                }
+
+                let fileManager = FileManager.default
+                let documents = fileManager.urls(
+                    for: .documentDirectory,
+                    in: .userDomainMask
+                )[0]
+
+                let importFolder = documents
+                    .appendingPathComponent("CreatorImports", isDirectory: true)
+
+                try fileManager.createDirectory(
+                    at: importFolder,
+                    withIntermediateDirectories: true
+                )
+
+                var copiedURLs: [URL] = []
+                var usedNames = Set<String>()
+
+                for sourceURL in validURLs {
+                    let fileName = sourceURL.lastPathComponent
+
+                    guard usedNames.insert(fileName).inserted else {
+                        throw CreatorError.duplicateName
+                    }
+
+                    let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+                    defer {
+                        if hasAccess {
+                            sourceURL.stopAccessingSecurityScopedResource()
+                        }
+                    }
+
+                    let destinationURL = importFolder
+                        .appendingPathComponent(UUID().uuidString)
+                        .appendingPathExtension(sourceURL.pathExtension)
+
+                    do {
+                        let data = try Data(contentsOf: sourceURL)
+                        try data.write(to: destinationURL, options: .atomic)
+                        copiedURLs.append(destinationURL)
+                    } catch {
+                        throw CreatorError.fileReadFailed(fileName)
+                    }
+                }
+
+                selectedFiles = copiedURLs
+                outputURL = nil
+                errorMessage = nil
+
+            } catch {
+                selectedFiles.removeAll()
+                errorMessage = error.localizedDescription
+            }
+
+        case .failure(let error):
+            selectedFiles.removeAll()
+            outputURL = nil
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func createPackage() {
+        guard !isLoading else { return }
+
+        isLoading = true
+        outputURL = nil
+
         do {
-            guard selectedFiles.count <= 20 else {
-                throw CreatorError.tooManyFiles
+            guard !selectedFiles.isEmpty else {
+                throw CreatorError.noValidFiles
             }
 
             var payloads: [BLModExportPayload] = []
@@ -153,13 +225,6 @@ struct BLModCreatorView: View {
             var usedNames = Set<String>()
 
             for url in selectedFiles {
-                let hasAccess = url.startAccessingSecurityScopedResource()
-                defer {
-                    if hasAccess {
-                        url.stopAccessingSecurityScopedResource()
-                    }
-                }
-
                 let fileName = url.lastPathComponent
 
                 guard usedNames.insert(fileName).inserted else {
@@ -209,8 +274,6 @@ struct BLModCreatorView: View {
                 throw error
             }
 
-            try? FileManager.default.removeItem(at: temporaryURL)
-
             let documents = FileManager.default.urls(
                 for: .documentDirectory,
                 in: .userDomainMask
@@ -220,9 +283,13 @@ struct BLModCreatorView: View {
                 .appendingPathComponent("Addons")
                 .appendingPathComponent(temporaryURL.lastPathComponent)
 
+            try? FileManager.default.removeItem(at: temporaryURL)
+
         } catch {
             errorMessage = error.localizedDescription
         }
+
+        isLoading = false
     }
 }
 
@@ -230,6 +297,8 @@ private enum CreatorError: LocalizedError {
     case tooManyFiles
     case duplicateName
     case tooLarge
+    case noValidFiles
+    case fileReadFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -239,6 +308,10 @@ private enum CreatorError: LocalizedError {
             return "同じ名前のファイルが複数選択されています。"
         case .tooLarge:
             return "合計ファイルサイズが100MBを超えています。"
+        case .noValidFiles:
+            return "対応するファイルを1つ以上選択してください。"
+        case .fileReadFailed(let name):
+            return "\(name) を読み込めませんでした。"
         }
     }
 }
