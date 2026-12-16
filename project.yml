@@ -1,0 +1,27 @@
+
+name: BedrockLauncher
+
+options:
+  bundleIdPrefix: com.bedrocklauncher
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  BedrockLauncher:
+    type: application
+    platform: iOS
+    sources:
+      - path: .
+        excludes:
+          - project.yml
+          - "*.md"
+          - "*.yml"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bedrocklauncher.app
+        PRODUCT_NAME: BedrockLauncher
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_CFBundleDisplayName: Bedrock Launcher
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
