@@ -2,6 +2,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - 独自ファイル形式
+
+private extension UTType {
+    static var blmcpack: UTType {
+        UTType(filenameExtension: "mcpack", conformingTo: .data) ?? .data
+    }
+
+    static var blmcaddon: UTType {
+        UTType(filenameExtension: "mcaddon", conformingTo: .data) ?? .data
+    }
+
+    static var blmcworld: UTType {
+        UTType(filenameExtension: "mcworld", conformingTo: .data) ?? .data
+    }
+}
+
+// MARK: - BLMOD Models
+
 private struct BLModExportPackage: Encodable {
     let format: String
     let formatVersion: Int
@@ -17,6 +35,8 @@ private struct BLModExportPayload: Encodable {
     let fileName: String
     let base64: String
 }
+
+// MARK: - Creator View
 
 struct BLModCreatorView: View {
     @ObservedObject var manager: AddonManager
@@ -34,6 +54,12 @@ struct BLModCreatorView: View {
 
     private let allowedExtensions: Set<String> = [
         "mcpack", "mcaddon", "mcworld"
+    ]
+
+    private let allowedContentTypes: [UTType] = [
+        .blmcpack,
+        .blmcaddon,
+        .blmcworld
     ]
 
     var body: some View {
@@ -123,7 +149,7 @@ struct BLModCreatorView: View {
         .navigationTitle("BLMOD Creator")
         .fileImporter(
             isPresented: $showingImporter,
-            allowedContentTypes: [.item],
+            allowedContentTypes: allowedContentTypes,
             allowsMultipleSelection: false
         ) { result in
             handleImportResult(result)
@@ -140,12 +166,21 @@ struct BLModCreatorView: View {
         }
     }
 
-    // ファイル選択結果を処理
+    // MARK: - Import Result
+
     private func handleImportResult(_ result: Result<[URL], Error>) {
         switch result {
         case .success(let urls):
             guard let sourceURL = urls.first else {
                 return
+            }
+
+            let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+
+            defer {
+                if hasAccess {
+                    sourceURL.stopAccessingSecurityScopedResource()
+                }
             }
 
             do {
@@ -154,13 +189,6 @@ struct BLModCreatorView: View {
 
                 guard allowedExtensions.contains(fileExtension) else {
                     throw CreatorError.unsupportedFile
-                }
-
-                let hasAccess = sourceURL.startAccessingSecurityScopedResource()
-                defer {
-                    if hasAccess {
-                        sourceURL.stopAccessingSecurityScopedResource()
-                    }
                 }
 
                 let data = try Data(contentsOf: sourceURL)
@@ -175,17 +203,27 @@ struct BLModCreatorView: View {
                 )[0]
 
                 let importFolder = documents
-                    .appendingPathComponent("CreatorImports", isDirectory: true)
-                    .appendingPathComponent(UUID().uuidString, isDirectory: true)
+                    .appendingPathComponent(
+                        "CreatorImports",
+                        isDirectory: true
+                    )
+                    .appendingPathComponent(
+                        UUID().uuidString,
+                        isDirectory: true
+                    )
 
                 try FileManager.default.createDirectory(
                     at: importFolder,
                     withIntermediateDirectories: true
                 )
 
-                let destinationURL = importFolder.appendingPathComponent(fileName)
+                let destinationURL = importFolder
+                    .appendingPathComponent(fileName)
 
-                try data.write(to: destinationURL, options: .atomic)
+                try data.write(
+                    to: destinationURL,
+                    options: .atomic
+                )
 
                 selectedFiles.append(destinationURL)
                 outputURL = nil
@@ -204,7 +242,8 @@ struct BLModCreatorView: View {
         }
     }
 
-    // 選択ファイルをクリア
+    // MARK: - Clear
+
     private func clearSelectedFiles() {
         for url in selectedFiles {
             try? FileManager.default.removeItem(
@@ -216,9 +255,12 @@ struct BLModCreatorView: View {
         outputURL = nil
     }
 
-    // BLMODを作成
+    // MARK: - Create BLMOD
+
     private func createPackage() {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            return
+        }
 
         isLoading = true
         outputURL = nil
@@ -266,8 +308,12 @@ struct BLModCreatorView: View {
                 format: "bedrockmc.blmod",
                 formatVersion: 1,
                 id: UUID().uuidString,
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                version: version.trimmingCharacters(in: .whitespacesAndNewlines),
+                name: name.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ),
+                version: version.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                ),
                 author: author.isEmpty ? nil : author,
                 description: description.isEmpty ? nil : description,
                 payloads: payloads
@@ -282,7 +328,10 @@ struct BLModCreatorView: View {
                 .appendingPathComponent(UUID().uuidString)
                 .appendingPathExtension("blmod")
 
-            try packageData.write(to: temporaryURL, options: .atomic)
+            try packageData.write(
+                to: temporaryURL,
+                options: .atomic
+            )
 
             do {
                 try manager.importAddon(from: temporaryURL)
@@ -307,6 +356,8 @@ struct BLModCreatorView: View {
         }
     }
 }
+
+// MARK: - Errors
 
 private enum CreatorError: LocalizedError {
     case unsupportedFile
