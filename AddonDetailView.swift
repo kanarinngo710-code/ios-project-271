@@ -1,9 +1,28 @@
-
 import SwiftUI
 
 struct AddonDetailView: View {
     let addon: Addon
+
     @ObservedObject var manager: AddonManager
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var showingEditor = false
+    @State private var showingDeleteConfirmation = false
+
+    private let categories = [
+        "未分類",
+        "建築",
+        "アイテム",
+        "モブ",
+        "ワールド",
+        "ツール",
+        "その他"
+    ]
+
+    private var currentAddon: Addon {
+        manager.addons.first { $0.id == addon.id } ?? addon
+    }
 
     private var fileURL: URL {
         FileManager.default.urls(
@@ -11,7 +30,7 @@ struct AddonDetailView: View {
             in: .userDomainMask
         )[0]
         .appendingPathComponent("Addons")
-        .appendingPathComponent(addon.fileName)
+        .appendingPathComponent(currentAddon.fileName)
     }
 
     private var fileSize: String {
@@ -24,6 +43,7 @@ struct AddonDetailView: View {
 
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
+
         return formatter.string(fromByteCount: size.int64Value)
     }
 
@@ -35,48 +55,96 @@ struct AddonDetailView: View {
                         .font(.system(size: 48))
                         .foregroundStyle(.purple)
 
-                    Text(addon.name)
+                    Text(currentAddon.name)
                         .font(.title.bold())
 
-                    Text(addon.fileName)
+                    Text(currentAddon.fileName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.vertical, 12)
             }
 
+            Section("管理") {
+                Toggle(
+                    "有効（ランチャー内）",
+                    isOn: Binding(
+                        get: { currentAddon.isEnabled },
+                        set: { newValue in
+                            var updated = currentAddon
+                            updated.isEnabled = newValue
+                            manager.updateAddon(updated)
+                        }
+                    )
+                )
+
+                Picker(
+                    "カテゴリー",
+                    selection: Binding(
+                        get: { currentAddon.category },
+                        set: { newValue in
+                            var updated = currentAddon
+                            updated.category = newValue
+                            manager.updateAddon(updated)
+                        }
+                    )
+                ) {
+                    ForEach(categories, id: \.self) { category in
+                        Text(category).tag(category)
+                    }
+                }
+
+                Text("有効・無効はランチャー内の管理状態です。Minecraft本体のアドオンを直接ON/OFFする機能ではありません。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("ファイル情報") {
-                LabeledContent("形式", value: addon.fileType.uppercased())
+                LabeledContent(
+                    "形式",
+                    value: currentAddon.fileType.uppercased()
+                )
+
                 LabeledContent("容量", value: fileSize)
 
                 LabeledContent(
                     "追加日",
-                    value: addon.dateAdded.formatted(
+                    value: currentAddon.dateAdded.formatted(
                         date: .numeric,
                         time: .omitted
                     )
                 )
             }
 
-            if addon.fileType == "blmod" {
+            if currentAddon.fileType.lowercased() == "blmod" {
                 Section("BLMOD情報") {
                     LabeledContent(
                         "作者",
-                        value: addon.packageAuthor ?? "不明"
+                        value: currentAddon.packageAuthor ?? "不明"
                     )
 
                     LabeledContent(
                         "バージョン",
-                        value: addon.packageVersion ?? "不明"
+                        value: currentAddon.packageVersion ?? "不明"
                     )
 
-                    if let description = addon.packageDescription {
+                    if let description = currentAddon.packageDescription,
+                       !description.isEmpty {
                         Text(description)
+                    }
+
+                    Button {
+                        showingEditor = true
+                    } label: {
+                        Label(
+                            "BLMOD情報を編集",
+                            systemImage: "pencil"
+                        )
                     }
                 }
 
                 Section("内包ファイル") {
-                    let urls = manager.payloadURLs(for: addon)
+                    let urls = manager.payloadURLs(for: currentAddon)
 
                     if urls.isEmpty {
                         Text("ファイルがありません")
@@ -96,7 +164,7 @@ struct AddonDetailView: View {
                 Section("ファイル操作") {
                     ShareLink(
                         item: fileURL,
-                        preview: SharePreview(addon.name)
+                        preview: SharePreview(currentAddon.name)
                     ) {
                         Label(
                             "ファイルを共有",
@@ -105,8 +173,140 @@ struct AddonDetailView: View {
                     }
                 }
             }
+
+            Section {
+                Button(role: .destructive) {
+                    showingDeleteConfirmation = true
+                } label: {
+                    Label("このファイルを削除", systemImage: "trash")
+                }
+            }
         }
         .navigationTitle("MOD詳細")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showingEditor) {
+            BLModMetadataEditor(
+                addon: currentAddon,
+                manager: manager
+            )
+        }
+        .confirmationDialog(
+            "このファイルを削除しますか？",
+            isPresented: $showingDeleteConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("削除する", role: .destructive) {
+                manager.deleteAddon(currentAddon)
+                dismiss()
+            }
+
+            Button("キャンセル", role: .cancel) {}
+        } message: {
+            Text("登録情報とランチャー内の保存ファイルを削除します。")
+        }
+    }
+}
+
+// MARK: - BLMOD Metadata Editor
+
+struct BLModMetadataEditor: View {
+    let addon: Addon
+
+    @ObservedObject var manager: AddonManager
+
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name: String
+    @State private var version: String
+    @State private var author: String
+    @State private var description: String
+
+    @State private var errorMessage: String?
+    @State private var isSaving = false
+
+    init(addon: Addon, manager: AddonManager) {
+        self.addon = addon
+        self.manager = manager
+
+        _name = State(initialValue: addon.name)
+        _version = State(initialValue: addon.packageVersion ?? "")
+        _author = State(initialValue: addon.packageAuthor ?? "")
+        _description = State(initialValue: addon.packageDescription ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("基本情報") {
+                    TextField("名前", text: $name)
+                    TextField("バージョン", text: $version)
+                    TextField("作者", text: $author)
+                }
+
+                Section("説明") {
+                    TextEditor(text: $description)
+                        .frame(minHeight: 120)
+                }
+
+                Section {
+                    Text("内包ファイルのデータは変更せず、BLMODの情報だけを更新します。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("BLMOD編集")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("キャンセル") {
+                        dismiss()
+                    }
+                }
+
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        save()
+                    }
+                    .disabled(
+                        name.trimmingCharacters(
+                            in: .whitespacesAndNewlines
+                        ).isEmpty || isSaving
+                    )
+                }
+            }
+            .alert(
+                "保存エラー",
+                isPresented: Binding(
+                    get: { errorMessage != nil },
+                    set: { if !$0 { errorMessage = nil } }
+                )
+            ) {
+                Button("OK") {
+                    errorMessage = nil
+                }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func save() {
+        isSaving = true
+
+        do {
+            try manager.updateBLModMetadata(
+                for: addon,
+                name: name,
+                version: version,
+                author: author,
+                description: description
+            )
+
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+
+        isSaving = false
     }
 }
