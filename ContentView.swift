@@ -1,4 +1,3 @@
-
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -156,18 +155,67 @@ struct LauncherHome: View {
 
 struct AddonLibrary: View {
     @ObservedObject var manager: AddonManager
+
     @State private var showingImporter = false
     @State private var searchText = ""
     @State private var errorMessage: String?
 
+    @State private var selectedCategory = "すべて"
+    @State private var sortOption = "追加日"
+
+    private let categories = [
+        "すべて",
+        "未分類",
+        "建築",
+        "アイテム",
+        "モブ",
+        "ワールド",
+        "ツール",
+        "その他"
+    ]
+
+    private let sortOptions = [
+        "追加日",
+        "名前",
+        "ファイル形式"
+    ]
+
     private var filteredAddons: [Addon] {
-        if searchText.isEmpty {
-            return manager.addons
+        var result = manager.addons
+
+        if !searchText.isEmpty {
+            result = result.filter {
+                $0.name.localizedCaseInsensitiveContains(searchText)
+                || $0.fileName.localizedCaseInsensitiveContains(searchText)
+            }
         }
 
-        return manager.addons.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
+        if selectedCategory != "すべて" {
+            result = result.filter {
+                $0.category == selectedCategory
+            }
         }
+
+        switch sortOption {
+        case "名前":
+            result.sort {
+                $0.name.localizedCaseInsensitiveCompare($1.name)
+                    == .orderedAscending
+            }
+
+        case "ファイル形式":
+            result.sort {
+                $0.fileType.localizedCaseInsensitiveCompare($1.fileType)
+                    == .orderedAscending
+            }
+
+        default:
+            result.sort {
+                $0.dateAdded > $1.dateAdded
+            }
+        }
+
+        return result
     }
 
     var body: some View {
@@ -190,12 +238,26 @@ struct AddonLibrary: View {
                     .padding(.vertical, 8)
                 }
 
+                Section("表示設定") {
+                    Picker("カテゴリー", selection: $selectedCategory) {
+                        ForEach(categories, id: \.self) { category in
+                            Text(category).tag(category)
+                        }
+                    }
+
+                    Picker("並び替え", selection: $sortOption) {
+                        ForEach(sortOptions, id: \.self) { option in
+                            Text(option).tag(option)
+                        }
+                    }
+                }
+
                 Section("登録済みファイル") {
                     if filteredAddons.isEmpty {
                         ContentPlaceholder(
                             icon: "cube.box",
                             title: "MODがありません",
-                            message: "＋ボタンからファイルを追加できます"
+                            message: "検索条件を変更するか、＋ボタンから追加できます"
                         )
                     }
 
@@ -216,14 +278,30 @@ struct AddonLibrary: View {
 
                                     Spacer()
 
+                                    if !addon.isEnabled {
+                                        Text("無効")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.secondary)
+                                    }
+
                                     Text(addon.fileType.uppercased())
                                         .font(.caption2.bold())
                                         .foregroundStyle(.secondary)
                                 }
 
+                                HStack(spacing: 8) {
+                                    Text(addon.category)
+                                    Text("・")
+                                    Text(addon.fileType.uppercased())
+                                }
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
                                 if addon.fileType == "blmod" {
-                                    Text("Version: \(addon.packageVersion ?? "不明")")
-                                        .font(.caption)
+                                    Text(
+                                        "Version: \(addon.packageVersion ?? "不明")"
+                                    )
+                                    .font(.caption)
 
                                     if let author = addon.packageAuthor {
                                         Text("Author: \(author)")
