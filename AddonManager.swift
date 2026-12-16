@@ -1,8 +1,7 @@
-
 import Foundation
 import SwiftUI
 
-struct BLModPackage: Decodable {
+struct BLModPackage: Codable {
     let format: String
     let formatVersion: Int
     let id: String
@@ -13,7 +12,7 @@ struct BLModPackage: Decodable {
     let payloads: [BLModPayload]
 }
 
-struct BLModPayload: Decodable {
+struct BLModPayload: Codable {
     let fileName: String
     let base64: String
 }
@@ -64,6 +63,7 @@ final class AddonManager: ObservableObject {
 
     func importAddon(from sourceURL: URL) throws {
         let hasAccess = sourceURL.startAccessingSecurityScopedResource()
+
         defer {
             if hasAccess {
                 sourceURL.stopAccessingSecurityScopedResource()
@@ -110,6 +110,7 @@ final class AddonManager: ObservableObject {
         }
 
         let data = try Data(contentsOf: sourceURL)
+
         let package = try JSONDecoder().decode(
             BLModPackage.self,
             from: data
@@ -227,6 +228,83 @@ final class AddonManager: ObservableObject {
         }
     }
 
+    // MARK: - Update
+
+    func updateAddon(_ updatedAddon: Addon) {
+        guard let index = addons.firstIndex(
+            where: { $0.id == updatedAddon.id }
+        ) else {
+            return
+        }
+
+        addons[index] = updatedAddon
+        saveAddons()
+    }
+
+    func updateBLModMetadata(
+        for addon: Addon,
+        name: String,
+        version: String,
+        author: String,
+        description: String
+    ) throws {
+        guard addon.fileType.lowercased() == "blmod" else {
+            throw BLModError.invalidFormat
+        }
+
+        let cleanName = name.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+
+        guard !cleanName.isEmpty else {
+            throw BLModError.invalidName
+        }
+
+        let fileURL = addonFolder.appendingPathComponent(
+            addon.fileName
+        )
+
+        let originalData = try Data(contentsOf: fileURL)
+
+        let originalPackage = try JSONDecoder().decode(
+            BLModPackage.self,
+            from: originalData
+        )
+
+        let updatedPackage = BLModPackage(
+            format: originalPackage.format,
+            formatVersion: originalPackage.formatVersion,
+            id: originalPackage.id,
+            name: cleanName,
+            version: version,
+            author: author.isEmpty ? nil : author,
+            description: description.isEmpty ? nil : description,
+            payloads: originalPackage.payloads
+        )
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+
+        let updatedData = try encoder.encode(updatedPackage)
+
+        guard updatedData.count <= maximumPackageSize else {
+            throw BLModError.invalidPackageSize
+        }
+
+        try updatedData.write(
+            to: fileURL,
+            options: .atomic
+        )
+
+        var updatedAddon = addon
+        updatedAddon.name = cleanName
+        updatedAddon.packageVersion = version
+        updatedAddon.packageAuthor = author.isEmpty ? nil : author
+        updatedAddon.packageDescription = description.isEmpty ? nil : description
+
+        updateAddon(updatedAddon)
+    }
+
     // MARK: - Export / Prepared Files
 
     func payloadURLs(for addon: Addon) -> [URL] {
@@ -274,6 +352,7 @@ final class AddonManager: ObservableObject {
                 let folder = preparedFolder.appendingPathComponent(
                     folderName
                 )
+
                 try? FileManager.default.removeItem(at: folder)
             }
 
@@ -311,7 +390,10 @@ final class AddonManager: ObservableObject {
             return
         }
 
-        try? data.write(to: metadataURL, options: .atomic)
+        try? data.write(
+            to: metadataURL,
+            options: .atomic
+        )
     }
 }
 
