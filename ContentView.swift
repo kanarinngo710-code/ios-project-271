@@ -67,11 +67,20 @@ struct AddonView: View {
         NavigationStack {
             List {
                 if manager.addons.isEmpty {
-                    ContentUnavailableView(
-                        "アドオンはありません",
-                        systemImage: "cube.box",
-                        description: Text("＋ボタンから追加できます")
-                    )
+                    VStack(spacing: 12) {
+                        Image(systemName: "cube.box")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.secondary)
+
+                        Text("アドオンはありません")
+                            .font(.headline)
+
+                        Text("＋ボタンから追加できます")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
                 }
 
                 ForEach(manager.addons) { addon in
@@ -130,6 +139,7 @@ struct AddonView: View {
                             errorMessage = error.localizedDescription
                         }
                     }
+
                 case .failure(let error):
                     errorMessage = error.localizedDescription
                 }
@@ -141,7 +151,9 @@ struct AddonView: View {
                     set: { if !$0 { errorMessage = nil } }
                 )
             ) {
-                Button("OK") { errorMessage = nil }
+                Button("OK") {
+                    errorMessage = nil
+                }
             } message: {
                 Text(errorMessage ?? "")
             }
