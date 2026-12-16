@@ -200,70 +200,47 @@ struct AddonLibrary: View {
                     }
 
                     ForEach(filteredAddons) { addon in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Image(systemName: "shippingbox.fill")
-                                    .foregroundStyle(.purple)
+                        NavigationLink {
+                            AddonDetailView(
+                                addon: addon,
+                                manager: manager
+                            )
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Image(systemName: "shippingbox.fill")
+                                        .foregroundStyle(.purple)
 
-                                Text(addon.name)
-                                    .font(.headline)
+                                    Text(addon.name)
+                                        .font(.headline)
 
-                                Spacer()
+                                    Spacer()
 
-                                Text(addon.fileType.uppercased())
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            if addon.fileType == "blmod" {
-                                Text("Version: \(addon.packageVersion ?? "不明")")
-                                    .font(.caption)
-
-                                if let author = addon.packageAuthor {
-                                    Text("Author: \(author)")
-                                        .font(.caption)
+                                    Text(addon.fileType.uppercased())
+                                        .font(.caption2.bold())
                                         .foregroundStyle(.secondary)
                                 }
 
-                                if let description = addon.packageDescription {
-                                    Text(description)
+                                if addon.fileType == "blmod" {
+                                    Text("Version: \(addon.packageVersion ?? "不明")")
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
 
-                                ForEach(
-                                    manager.payloadURLs(for: addon),
-                                    id: \.self
-                                ) { url in
-                                    ShareLink(
-                                        item: url,
-                                        preview: SharePreview(url.lastPathComponent)
-                                    ) {
-                                        Label(
-                                            "\(url.lastPathComponent) を共有",
-                                            systemImage: "square.and.arrow.up"
-                                        )
-                                        .font(.caption)
+                                    if let author = addon.packageAuthor {
+                                        Text("Author: \(author)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
                                     }
                                 }
-                            } else {
-                                ShareLink(
-                                    item: fileURL(for: addon),
-                                    preview: SharePreview(addon.name)
-                                ) {
-                                    Label(
-                                        "共有・Minecraftへ渡す",
-                                        systemImage: "square.and.arrow.up"
-                                    )
-                                    .font(.caption)
-                                }
-                            }
 
-                            Text("追加日: \(addon.dateAdded.formatted(date: .numeric, time: .omitted))")
+                                Text(
+                                    "追加日: \(addon.dateAdded.formatted(date: .numeric, time: .omitted))"
+                                )
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 5)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.vertical, 5)
                     }
                     .onDelete { offsets in
                         let selected = offsets.map {
@@ -282,7 +259,6 @@ struct AddonLibrary: View {
                 prompt: "ファイルを検索"
             )
             .toolbar {
-                // BLMOD Creatorへの入口
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         BLModCreatorView(manager: manager)
@@ -291,7 +267,6 @@ struct AddonLibrary: View {
                     }
                 }
 
-                // MODファイル追加ボタン
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingImporter = true
@@ -340,15 +315,6 @@ struct AddonLibrary: View {
                 Text(errorMessage ?? "")
             }
         }
-    }
-
-    private func fileURL(for addon: Addon) -> URL {
-        FileManager.default.urls(
-            for: .documentDirectory,
-            in: .userDomainMask
-        )[0]
-        .appendingPathComponent("Addons")
-        .appendingPathComponent(addon.fileName)
     }
 }
 
